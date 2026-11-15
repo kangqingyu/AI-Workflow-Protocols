@@ -827,6 +827,30 @@ def collect_ax_nodes(elem, depth=0, max_depth=14, include_menubar=False, out=Non
     return out
 
 
+def collect_active_nodes(pid: int, max_depth=14):
+    """
+    Collect AX nodes from the frontmost AXStandardWindow plus any floating panels
+    (e.g., Clip Inspector, sheets, popups), ignoring background AXStandardWindows
+    that may be exporting in parallel.
+    """
+    app = ax.AXUIElementCreateApplication(pid)
+    wins = ax_get_attr(app, "AXWindows")
+    out = []
+    seen_standard = False
+    for i in range(cf.CFArrayGetCount(wins) if wins else 0):
+        w = cf.CFArrayGetValueAtIndex(wins, i)
+        subrole = ax_get_str(w, "AXSubrole") or ""
+        if subrole == "AXStandardWindow":
+            if seen_standard:
+                continue
+            seen_standard = True
+        collect_ax_nodes(w, depth=1, max_depth=max_depth, include_menubar=False, out=out)
+    if wins:
+        cf.CFRelease(wins)
+    cf.CFRelease(app)
+    return out
+
+
 def close_clip_inspector(pid: int):
     app = ax.AXUIElementCreateApplication(pid)
     wins = ax_get_attr(app, "AXWindows")
@@ -849,9 +873,7 @@ def set_clip_scale_and_pos(pid: int, target_scale: int = None, pos_x: int = None
     """
     In Video Properties Tab, locate Scale: and Position: text fields and update them.
     """
-    app = ax.AXUIElementCreateApplication(pid)
-    vnodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    vnodes = collect_active_nodes(pid)
 
     if target_scale is not None:
         scale_lbl = next((n for n in vnodes if n["role"] == "AXStaticText" and n["val"] == "Scale:"), None)
@@ -898,12 +920,10 @@ def run_polish_workflow(
     pid = cmd_activate()
     time.sleep(0.3)
 
-    app = ax.AXUIElementCreateApplication(pid)
-    nodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    nodes = collect_active_nodes(pid)
 
     if any(n["role"] == "AXStaticText" and "Exporting:" in n["val"] for n in nodes):
-        print("ABORT: ScreenFlow is currently exporting a video. Do not interrupt active export.")
+        print("ABORT: Active ScreenFlow window is currently exporting a video. Do not interrupt active export.")
         sys.exit(1)
 
     clips = [n for n in nodes if n["role"] == "AXLayoutItem" and n["center"]]
@@ -920,9 +940,7 @@ def run_polish_workflow(
         cx, cy = 500.0, target_clip["center"][1]
         mouse_click(cx, cy, count=1, focus_first=False)
         time.sleep(0.25)
-        app = ax.AXUIElementCreateApplication(pid)
-        cur_nodes = collect_ax_nodes(app)
-        cf.CFRelease(app)
+        cur_nodes = collect_active_nodes(pid)
         speed_field = next(
             (n for n in cur_nodes if n["role"] == "AXTextField" and "relative speed of the clip" in n["help"]),
             None
@@ -932,9 +950,7 @@ def run_polish_workflow(
             time.sleep(0.25)
             cmd_ax_press("Show Clip Inspector...")
             time.sleep(0.35)
-            app = ax.AXUIElementCreateApplication(pid)
-            cur_nodes = collect_ax_nodes(app)
-            cf.CFRelease(app)
+            cur_nodes = collect_active_nodes(pid)
             speed_field = next(
                 (n for n in cur_nodes if n["role"] == "AXTextField" and "relative speed of the clip" in n["help"]),
                 None
@@ -956,9 +972,7 @@ def run_polish_workflow(
     # Step 3: Set canvas dimensions
     cmd_ax_press("Canvas Crop")
     time.sleep(0.35)
-    app = ax.AXUIElementCreateApplication(pid)
-    crop_nodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    crop_nodes = collect_active_nodes(pid)
     canvas_label = next((n for n in crop_nodes if n["role"] == "AXStaticText" and n["val"] == "Canvas:"), None)
     if canvas_label and canvas_label["center"]:
         cx0, cy = canvas_label["center"][0], canvas_label["center"][1]
@@ -999,9 +1013,7 @@ def run_polish_workflow(
     time.sleep(0.25)
     cmd_ax_press("Audio Properties Tab")
     time.sleep(0.3)
-    app = ax.AXUIElementCreateApplication(pid)
-    aud_nodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    aud_nodes = collect_active_nodes(pid)
     vol_field = next(
         (n for n in aud_nodes if n["role"] == "AXTextField" and n["help"].startswith("The Volume of the selected clip")),
         None
@@ -1016,9 +1028,7 @@ def run_polish_workflow(
     time.sleep(0.3)
     set_clip_scale_and_pos(pid, target_scale=cam_scale, pos_x=cam_x, pos_y=cam_y)
     print(f"[Step 5a] Set Camera Overlay Scale={cam_scale}%, Top-Right Position=({cam_x}, {cam_y})")
-    app = ax.AXUIElementCreateApplication(pid)
-    vid_nodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    vid_nodes = collect_active_nodes(pid)
     auto_bg_cb = next(
         (n for n in vid_nodes if n["role"] == "AXCheckBox" and n["title"] == "Automatic Background Removal"),
         None
@@ -1026,9 +1036,7 @@ def run_polish_workflow(
     if not auto_bg_cb:
         cmd_ax_press("Add Video Filter")
         time.sleep(0.4)
-        app = ax.AXUIElementCreateApplication(pid)
-        sheet_nodes = collect_ax_nodes(app)
-        cf.CFRelease(app)
+        sheet_nodes = collect_active_nodes(pid)
         auto_item = next((n for n in sheet_nodes if n["role"] == "AXGroup" and n["desc"] == "Automatic" and n["center"]), None)
         add_btn = next((n for n in sheet_nodes if n["role"] == "AXButton" and n["title"] == "Add" and n["center"]), None)
         if auto_item and add_btn:
@@ -1036,9 +1044,7 @@ def run_polish_workflow(
             time.sleep(0.2)
             mouse_click(add_btn["center"][0], add_btn["center"][1], count=1, focus_first=False)
             time.sleep(0.45)
-        app = ax.AXUIElementCreateApplication(pid)
-        vid_nodes = collect_ax_nodes(app)
-        cf.CFRelease(app)
+        vid_nodes = collect_active_nodes(pid)
         auto_bg_cb = next(
             (n for n in vid_nodes if n["role"] == "AXCheckBox" and n["title"] == "Automatic Background Removal"),
             None
@@ -1065,9 +1071,7 @@ def run_polish_workflow(
     print("[Step 5] Enabled Automatic Background Removal -> Background: Blur")
 
     # Step 6: Verification summary
-    app = ax.AXUIElementCreateApplication(pid)
-    final_nodes = collect_ax_nodes(app)
-    cf.CFRelease(app)
+    final_nodes = collect_active_nodes(pid)
     final_clips = [n for n in final_nodes if n["role"] == "AXLayoutItem"]
     dur_txt = next((n["val"] for n in final_nodes if n["role"] == "AXStaticText" and n["val"].startswith("Duration:")), "")
     bg_popup_final = next((n["val"] for n in final_nodes if n["role"] == "AXPopUpButton" and n["val"] in ("Blur", "Clear")), "")
