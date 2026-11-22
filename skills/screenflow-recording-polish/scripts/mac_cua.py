@@ -904,7 +904,7 @@ def set_clip_scale_and_pos(pid: int, target_scale: int = None, pos_x: int = None
 
 def run_polish_workflow(
     speed=115, width=3456, height=1944, volume=190,
-    screen_y=64, cam_scale=40, cam_x=1376, cam_y=706,
+    screen_y=64, cam_scale=50, cam_x=1288, cam_y=640,
     verify_shot=None
 ):
     """
@@ -913,7 +913,7 @@ def run_polish_workflow(
     2. Identify timeline clips & apply target speed to each clip via Clip Inspector
     3. Set Canvas Crop dimensions (width x height) and align Screen Recording PPT frame (0, 64)
     4. Deselect all, select ONLY camera clip, set Audio Volume to target %
-    5. Open Video Properties Tab, set Camera Scale to 40% & Top-Right Position (1376, 706),
+    5. Open Video Properties Tab, set Camera Scale to 50% & Top-Right Position (1288, 640),
        and enable Automatic Background Removal -> Blur
     6. Read back all final parameters and optionally save a verification screenshot
     """
@@ -1023,7 +1023,7 @@ def run_polish_workflow(
         time.sleep(0.25)
     print(f"[Step 4] Set Camera Audio Volume to {volume}%")
 
-    # Step 5: Open Video Properties Tab, set Camera Scale=40% & Top-Right Position=(1376, 706), and apply Automatic Background Removal -> Blur
+    # Step 5: Open Video Properties Tab, set Camera Scale=50% & Top-Right Position=(1288, 640), and apply Automatic Background Removal -> Blur
     cmd_ax_press("Video Properties Tab")
     time.sleep(0.3)
     set_clip_scale_and_pos(pid, target_scale=cam_scale, pos_x=cam_x, pos_y=cam_y)

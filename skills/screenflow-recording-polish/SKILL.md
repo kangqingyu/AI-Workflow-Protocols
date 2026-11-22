@@ -18,7 +18,7 @@ Resolve the project and target clips from the user's request and the current int
 | Clip speed | 115% (1.15×), applied to both clips and their associated audio |
 | Canvas width × height | 3456 × 1944 pixels |
 | Screen recording scale & position | Scale: `100%`, Position: `X = 0, Y = 64` (exact full-bleed alignment for the 1944px PPT frame) |
-| Camera overlay scale & position | Scale: `40%`, Position: `X = 1376, Y = 706` (top-right corner of the `3456 × 1944` canvas) |
+| Camera overlay scale & position | Scale: `50%`, Position: `X = 1288, Y = 640` (top-right corner of the `3456 × 1944` canvas) |
 | Camera clip audio volume | 190% |
 | Camera background mode | Automatic Background Removal → Background: Blur |
 | Blur amount | Preserve the existing/default amount unless specified |
@@ -48,9 +48,9 @@ Dispatch Computer Use operations based on the current AI Coding tool environment
   - When multiple clips are highlighted in yellow, single-clicking one clip (or clicking the main window while `Clip Inspector` is active) may keep both clips selected. Before Step 4 (Camera Audio Volume), close `Clip Inspector` via `AXPress` on its close button, **click an empty timeline area (e.g., `(500, 990)`) to deselect all**, and then click `FaceTime HD Camera` `(500, 854)`.
 - **Core Principle 5 (Filter by `AXMenuItem` when selecting `Blur` to avoid `Blur Size:` static text)**:
   - `Video Properties Tab` contains a static label `value="Blur Size:"` under Drop Shadow. `find_and_press_ax` skips `AXStaticText` and supports `role_filter="AXMenuItem"` so clicking the `Background:` popup (`Clear` → `Blur`) targets `[AXMenuItem] title="Blur"` directly.
-- **Core Principle 6 (Exact PPT Frame Alignment `(0, 64)` & Top-Right 40% Camera Placement `(1376, 706)` + Backspace Clearing)**:
+- **Core Principle 6 (Exact PPT Frame Alignment `(0, 64)` & Top-Right 50% Camera Placement `(1288, 640)` + Backspace Clearing)**:
   - **PPT Frame Full-Bleed Fit**: On a 16-inch MacBook Pro (`3456 × 2232` recording), the top menu bar + PowerPoint title bar + top border occupy `208 px`, the 16:9 PPT slide occupies `1944 px`, and the bottom border occupies `80 px` (`208 + 1944 + 80 = 2232`). After cropping the canvas to `3456 × 1944` (which trims `144 px` top and bottom by default), setting the **Screen Recording** clip's `Position` to `X = 0, Y = 64` (`208 - 144 = 64`) at `Scale = 100%` aligns the `1944 px` PPT slide edge-to-edge with zero top/bottom bars.
-  - **Camera Overlay Top-Right at 40%**: The native `FaceTime HD Camera` clip is `1760 × 1328`. At `Scale = 40%`, its scaled size is `704 × 531.2` (half-size `352 × 265.6`). In ScreenFlow's Cartesian canvas coordinates (`+X` right, `+Y` up; canvas top-right corner is `(+1728, +972)`), setting the camera clip's `Position` to `X = 1376, Y = 706` (`1728 - 352 = 1376`, `972 - 265.6 = 706.4 ≈ 706`) places the camera overlay flush in the top-right corner.
+  - **Camera Overlay Top-Right at 50%**: The native `FaceTime HD Camera` clip is `1760 × 1328`. At `Scale = 50%`, its scaled size is `880 × 664` (half-size `440 × 332`). In ScreenFlow's Cartesian canvas coordinates (`+X` right, `+Y` up; canvas top-right corner is `(+1728, +972)`), setting the camera clip's `Position` to `X = 1288, Y = 640` (`1728 - 440 = 1288`, `972 - 332 = 640`) places the camera overlay flush in the top-right corner.
   - **Clear Minus Signs & Commas via Right-Arrow + Backspaces**: macOS word double-click on `-652` or `1,122` only selects digits after `-` or `,`. `type_keys_in_field` sends `right` followed by 8 `delete` keystrokes after double-clicking so negative signs and thousands separators are completely cleared without using `cmd+a`.
 - **Step-by-step / Custom CLI Commands** (`scripts/mac_cua.py`, 1:1 equivalent to `mcp__cua_repl`):
   - **List / Activate ScreenFlow** (maps to `cua.listApps()` and app connection):
@@ -114,11 +114,11 @@ Close the crop popover, deselect all clips by clicking an empty timeline area, a
 
 If the camera clip has no editable audio, identify whether the user intended a separate narration track before changing any other track. Leave ducking, normalization, noise removal, and effects at their existing settings. Verify the committed volume by reading the field back; audio audition is not part of this workflow.
 
-### 5. Position camera overlay at top-right (40%) and apply automatic background blur
+### 5. Position camera overlay at top-right (50%) and apply automatic background blur
 
 Keep only the camera clip selected and open `Video Properties Tab`:
 
-1. Set **Scale** to `40%` and **Position** to `X = 1376, Y = 706` (clearing any leading `-` sign on Y) to place the camera overlay flush in the top-right corner of the `3456 × 1944` canvas.
+1. Set **Scale** to `50%` and **Position** to `X = 1288, Y = 640` (clearing any leading `-` sign on Y) to place the camera overlay flush in the top-right corner of the `3456 × 1944` canvas.
 2. Reuse an existing `Automatic Background Removal` filter when present. Otherwise choose `Add Video Filter`, select `Automatic` within the **Background Removal** category, and click `Add` or confirm the sheet.
 
 Ensure the filter is enabled, then set its **Background** popup to **Blur**. Re-read the popup after the menu closes. `Clear` removes the background; it is not the demonstrated final mode. Preserve the existing/default blur amount unless the user supplies one. Avoid stacking duplicate filters on repeated runs.
