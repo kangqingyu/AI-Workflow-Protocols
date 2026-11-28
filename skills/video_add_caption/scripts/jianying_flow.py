@@ -203,6 +203,128 @@ def find_nodes(nodes, predicate):
     return [n for n in nodes if n["center"] and predicate(n)]
 
 
+def find_caption_nodes(nodes):
+    return find_nodes(
+        nodes,
+        lambda n: n["desc"].startswith("MTLSTextP:") and 180 <= n["center"][0] <= 1650,
+    )
+
+
+def has_modal_recognition_dialog(cua) -> bool:
+    """
+    Check if Jianying Pro currently has an active modal dialog (e.g., '正在识别字幕...' progress popup).
+    Ignores the main AXStandardWindow and the tiny 42x42 floating widget.
+    """
+    pid = cua.get_jianying_pid()
+    if not pid:
+        return False
+    app_el = cua.ax.AXUIElementCreateApplication(pid)
+    wins = cua.ax_get_attr(app_el, "AXWindows")
+    found = False
+    for i in range(cua.cf.CFArrayGetCount(wins) if wins else 0):
+        w = cua.cf.CFArrayGetValueAtIndex(wins, i)
+        subrole = cua.cf_to_py(cua.ax_get_attr(w, "AXSubrole"))
+        size = cua.ax_get_size(w)
+        if subrole != "AXStandardWindow" and size and size[0] >= 160 and size[1] >= 70:
+            found = True
+            break
+    cua.cf.CFRelease(app_el)
+    return found
+
+
+def has_compact_caption_track(cua, video_top_y: float = 860.0) -> bool:
+    """
+    Detect whether a subtitle track has already been generated right above MTLSVideoP even when
+    zoomed out into compact density mode (where AX omits all MTLSTextP nodes).
+    Jianying renders caption segments in terracotta/orange-brown (~RGB(155, 73, 55)) at
+    y ≈ [video_top_y - 30, video_top_y - 4], whereas an empty timeline track area is dark gray (~RGB(24, 24, 26)).
+    """
+    rx = 185
+    ry = max(680, int(round(video_top_y)) - 32)
+    rw = 400
+    rh = 28
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f_png:
+        png_path = f_png.name
+    bmp_path = png_path + ".bmp"
+    try:
+        cua.bring_to_front()
+        subprocess.run(
+            ["screencapture", "-x", "-R", f"{rx},{ry},{rw},{rh}", png_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+        subprocess.run(
+            ["sips", "-z", str(rh), str(rw), "-s", "format", "bmp", png_path, "--out", bmp_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+        with open(bmp_path, "rb") as f:
+            data = f.read()
+        if len(data) < 54 or data[:2] != b"BM":
+            return False
+        pixel_offset = struct.unpack_from("<I", data, 10)[0]
+        width, height = struct.unpack_from("<ii", data, 18)
+        bpp = struct.unpack_from("<H", data, 28)[0]
+        top_down = height < 0
+        height = abs(height)
+        bytes_per_px = bpp // 8
+        row_stride = ((width * bytes_per_px + 3) // 4) * 4
+
+        warm_rows = 0
+        for y in range(height):
+            bmp_y = y if top_down else (height - 1 - y)
+            row_start = pixel_offset + bmp_y * row_stride
+            warm_cnt = 0
+            for x in range(width):
+                px = row_start + x * bytes_per_px
+                if px + 3 > len(data):
+                    continue
+                b, g, r = data[px], data[px + 1], data[px + 2]
+                if r > 110 and (r - b) > 45 and 45 <= g <= 115:
+                    warm_cnt += 1
+            if warm_cnt >= 20:
+                warm_rows += 1
+        return warm_rows >= 4
+    except Exception:
+        return False
+    finally:
+        for p in (png_path, bmp_path):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def ensure_caption_nodes_visible(cua, t_start: float, max_rounds: int = 6):
+    """
+    Ensure MTLSTextP caption nodes are exposed in the AX tree. If captions are folded into
+    compact mode due to timeline zoom scale, anchor playhead near 00:00 and zoom in adaptively.
+    """
+    nodes = get_app_nodes(cua, max_depth=8)
+    caption_nodes = find_caption_nodes(nodes)
+    if caption_nodes:
+        return caption_nodes
+
+    cur_prog = find_node(nodes, lambda n: n["desc"].startswith("currentProgress|"))
+    if cur_prog and not cur_prog["desc"].endswith("|00:00:00:00"):
+        cua.mouse_click(185.0, 675.0, focus_first=False)
+        time.sleep(0.15)
+
+    zoom_in_btn = find_node(nodes, lambda n: n["desc"] == "zoomIn")
+    zx, zy = zoom_in_btn["center"] if zoom_in_btn else (1667.0, 651.0)
+
+    for round_idx in range(1, max_rounds + 1):
+        for _ in range(2):
+            cua.mouse_click(zx, zy, focus_first=False)
+            time.sleep(0.1)
+        time.sleep(0.3)
+        nodes = get_app_nodes(cua, max_depth=8)
+        caption_nodes = find_caption_nodes(nodes)
+        if caption_nodes:
+            print(
+                f"[{time.time() - t_start:.1f}s] Adaptive timeline zoom-in (round {round_idx}) "
+                f"exposed {len(caption_nodes)} caption segments."
+            )
+            return caption_nodes
+    return []
+
+
 def find_yellow_preset_center(cua, search_rect=(1315, 280, 70, 330)):
     """
     Locate the 3rd-row 1st-column Yellow-Background Black-Text (黄底黑字) preset button
@@ -482,28 +604,49 @@ def run_auto_caption(cua, video_path: str, verify_dir: str = None, overwrite: bo
         if not video_track:
             raise RuntimeError("Video track (MTLSVideoP) did not appear on timeline after drag.")
 
-        # For long videos (>= 8 min), Jianying auto-zooms out so far that caption blocks (< 3px wide)
-        # are omitted from the AX tree (0 MTLSTextP nodes). Zoom in 4 ticks preemptively.
+        # For videos >= 2 min, Jianying's auto-fit zoom makes short caption segments narrow enough
+        # (< ~6px) to fold into compact density bars, omitting all MTLSTextP nodes from the AX tree.
+        # Preemptively zoom in proportional to duration while playhead is anchored at 00:00.
         tot_prog = find_node(nodes, lambda n: n["desc"].startswith("totalProgress|"))
         if tot_prog:
             try:
                 t_parts = tot_prog["desc"].split("|", 1)[1].split(":")
-                total_mins = int(t_parts[0]) * 60 + int(t_parts[1])
-                if total_mins >= 8:
+                total_secs = int(t_parts[0]) * 3600 + int(t_parts[1]) * 60 + int(t_parts[2])
+                if total_secs >= 1200:
+                    zoom_steps = 8
+                elif total_secs >= 600:
+                    zoom_steps = 6
+                elif total_secs >= 300:
+                    zoom_steps = 4
+                elif total_secs >= 120:
+                    zoom_steps = 3
+                else:
+                    zoom_steps = 0
+                if zoom_steps > 0:
                     zoom_in_btn = find_node(nodes, lambda n: n["desc"] == "zoomIn")
                     zx, zy = zoom_in_btn["center"] if zoom_in_btn else (1667.0, 651.0)
-                    print(f"[{time.time() - t_start:.1f}s] Long video ({total_mins} min) detected; zooming in timeline 4 steps at ({zx}, {zy})")
-                    for _ in range(4):
+                    print(
+                        f"[{time.time() - t_start:.1f}s] Video duration {total_secs}s detected; "
+                        f"preemptively zooming in timeline {zoom_steps} steps at ({zx}, {zy})"
+                    )
+                    for _ in range(zoom_steps):
                         cua.mouse_click(zx, zy, focus_first=False)
-                        time.sleep(0.12)
-                    nodes = get_app_nodes(cua, max_depth=7)
+                        time.sleep(0.1)
+                    time.sleep(0.2)
+                    nodes = get_app_nodes(cua, max_depth=8)
             except Exception:
                 pass
     print(f"[{time.time() - t_start:.1f}s] Step 2/5 complete ({time.time() - t0:.1f}s): Video on timeline ({video_track['desc']}).")
 
     # --- STEP 3: Auto Caption Recognition (智能识别字幕) ---
     t0 = time.time()
-    caption_nodes = find_nodes(nodes, lambda n: n["desc"].startswith("MTLSTextP:") and 180 <= n["center"][0] <= 1650)
+    caption_nodes = find_caption_nodes(nodes)
+    if not caption_nodes:
+        v_node = find_node(nodes, lambda n: n["desc"].startswith("MTLSVideoP:"))
+        v_top = v_node["pos"][1] if (v_node and v_node["pos"]) else 860.0
+        if not has_modal_recognition_dialog(cua) and has_compact_caption_track(cua, v_top):
+            caption_nodes = ensure_caption_nodes_visible(cua, t_start)
+
     if not caption_nodes:
         caption_tab = find_node(nodes, lambda n: n["desc"] == "root_字幕")
         if not caption_tab:
@@ -525,17 +668,60 @@ def run_auto_caption(cua, video_path: str, verify_dir: str = None, overwrite: bo
         print(f"[{time.time() - t_start:.1f}s] Step 3/5: Clicking '开始识别' at {rec_pt} and polling for captions...")
         cua.mouse_click(*rec_pt)
 
-        for i in range(300):
-            time.sleep(1.0)
-            nodes = get_app_nodes(cua, max_depth=7)
-            caption_nodes = find_nodes(nodes, lambda n: n["desc"].startswith("MTLSTextP:") and 180 <= n["center"][0] <= 1650)
+        saw_dialog = False
+        poll_start = time.time()
+        last_log_sec = 0
+        for poll_idx in range(1, 601):
+            time.sleep(0.5)
+            elapsed_rec = time.time() - poll_start
+
+            # Signal 1: If modal recognition progress dialog is open, wait cleanly without UI clicks
+            if has_modal_recognition_dialog(cua):
+                saw_dialog = True
+                sec_mark = int(elapsed_rec) // 10 * 10
+                if sec_mark >= last_log_sec + 10:
+                    last_log_sec = sec_mark
+                    print(f"[{time.time() - t_start:.1f}s]   ... still recognizing captions ({sec_mark}s elapsed)")
+                continue
+
+            nodes = get_app_nodes(cua, max_depth=8)
+            caption_nodes = find_caption_nodes(nodes)
+
+            # Fast Path A: MTLSTextP nodes already visible in AX tree
             if caption_nodes:
-                time.sleep(0.8)
-                nodes = get_app_nodes(cua, max_depth=7)
-                caption_nodes = find_nodes(nodes, lambda n: n["desc"].startswith("MTLSTextP:") and 180 <= n["center"][0] <= 1650)
+                time.sleep(0.4)
+                nodes = get_app_nodes(cua, max_depth=8)
+                caption_nodes = find_caption_nodes(nodes)
                 break
-            if (i + 1) % 10 == 0:
-                print(f"[{time.time() - t_start:.1f}s]   ... still recognizing captions ({i + 1}s elapsed)")
+
+            # Fast Path B: Modal recognition dialog was active and just closed -> adaptive zoom if needed
+            if saw_dialog:
+                time.sleep(0.6)
+                if has_modal_recognition_dialog(cua):
+                    continue
+                print(f"[{time.time() - t_start:.1f}s] Recognition dialog closed; verifying/expanding caption track...")
+                caption_nodes = ensure_caption_nodes_visible(cua, t_start)
+                if caption_nodes:
+                    break
+                saw_dialog = False
+
+            # Fast Path C: Fallback compact-track pixel check (in case progress UI was inline & captions folded)
+            if poll_idx >= 6 and poll_idx % 4 == 0:
+                v_node = find_node(nodes, lambda n: n["desc"].startswith("MTLSVideoP:"))
+                v_top = v_node["pos"][1] if (v_node and v_node["pos"]) else 860.0
+                if has_compact_caption_track(cua, v_top):
+                    print(
+                        f"[{time.time() - t_start:.1f}s] Compact caption track detected above video track "
+                        f"(y={v_top}); zooming in adaptively..."
+                    )
+                    caption_nodes = ensure_caption_nodes_visible(cua, t_start)
+                    if caption_nodes:
+                        break
+
+            sec_mark = int(elapsed_rec) // 10 * 10
+            if sec_mark >= last_log_sec + 10:
+                last_log_sec = sec_mark
+                print(f"[{time.time() - t_start:.1f}s]   ... still recognizing captions ({sec_mark}s elapsed)")
 
     if not caption_nodes:
         raise RuntimeError("Auto caption recognition timed out or produced 0 caption segments.")
