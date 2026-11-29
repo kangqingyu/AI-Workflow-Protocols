@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 
 def collect_ax_nodes(cua, elem, depth=0, max_depth=10, results=None):
@@ -497,7 +498,12 @@ def run_auto_caption(cua, video_path: str, verify_dir: str = None, overwrite: bo
     t0 = time.time()
     video_track = find_node(nodes, lambda n: n["desc"] == f"MTLSVideoP:{video_filename}")
     if not video_track:
-        is_clip_node = lambda n: (n["desc"] == f"Name:{video_filename}") or (f".{video_filename}.apply" in (n["title"] + n["desc"]))
+        quoted_filename = urllib.parse.quote(video_filename)
+        is_clip_node = lambda n: (
+            (n["desc"] == f"Name:{video_filename}")
+            or (f".{video_filename}.apply" in (n["title"] + n["desc"]))
+            or (f".{quoted_filename}.apply" in (n["title"] + n["desc"]))
+        )
         clip_node = find_node(nodes, is_clip_node)
         if not clip_node:
             is_import_btn = lambda n: ("barImportViewBtn" in (n["title"] + n["desc"])) or ("ImportMainButton" in (n["title"] + n["desc"]))
@@ -671,7 +677,7 @@ def run_auto_caption(cua, video_path: str, verify_dir: str = None, overwrite: bo
         saw_dialog = False
         poll_start = time.time()
         last_log_sec = 0
-        for poll_idx in range(1, 601):
+        for poll_idx in range(1, 2401):
             time.sleep(0.5)
             elapsed_rec = time.time() - poll_start
 
@@ -901,7 +907,7 @@ def run_auto_caption(cua, video_path: str, verify_dir: str = None, overwrite: bo
     cua.mouse_click(*ok_btn["center"])
 
     export_done = False
-    for i in range(600):
+    for i in range(1200):
         time.sleep(1.0)
         nodes = get_app_nodes(cua, max_depth=6)
         pub_btn = find_node(nodes, lambda n: n["title"] == "publish_pc_btn" or n["desc"] == "publish_pc_btn")
