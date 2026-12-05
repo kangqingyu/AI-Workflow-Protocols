@@ -1,0 +1,4 @@
+interface:
+  display_name: "多平台视频发布"
+  short_description: "默认使用顶层视频和封面，为所有支持的自媒体平台准备发布内容"
+  default_prompt: "使用 $publish-social-videos，从我指定的素材目录读取顶层视频和封面，默认向所有支持的平台准备视频、封面、标题、简介和关键词，并停在最终发布前。"

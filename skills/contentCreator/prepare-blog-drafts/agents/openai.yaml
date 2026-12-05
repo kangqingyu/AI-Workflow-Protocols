@@ -1,0 +1,4 @@
+interface:
+  display_name: "博客多平台草稿"
+  short_description: "将 Markdown 文章填入多个博客平台并保持未发布状态"
+  default_prompt: "使用 $prepare-blog-drafts 将这篇 Markdown 文章填写到指定博客平台并保持未发布状态。"
