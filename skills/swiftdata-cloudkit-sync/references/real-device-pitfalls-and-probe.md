@@ -4,7 +4,7 @@
 
 ---
 
-## 1. 真机五大必踩坑与标准解法
+## 1. 真机六大必踩坑与标准解法
 
 ### 坑 1：手写 `.entitlements` 漏配 `aps-environment` 导致 `.setup` 报 `CKError 2`
 
@@ -39,6 +39,28 @@
 - **现象**：即使命中 SQLite 复合索引，`fetchCount` 只需 `1.5 ms`，但每次 `fetch` 100 条记录却稳定耗时 `80–100 ms`。
 - **根因**：在后台 `actor` 中每次 `read` 都调用 `ModelContext(container)` 新建上下文并重复查询控制面元数据，产生显著的持久化协调器注册与元数据预检开销。
 - **解法**：在串行 `PersistenceEngine` `actor` 内复用只读 `ModelContext` 与当前 `activeEpoch` 内存缓存，并在**每一次写事务提交、同步修复完成或全量重置时立即调用 `invalidateReadContexts()`** 置空重建，兼顾亚 10 ms 级读取性能与 100% 写后读一致性。
+
+### 坑 6：iOS 18+ `devicectl` CLI 联调的日志盲区、传参陷阱与 App Group 访问限制
+
+- **现象**：
+  1. 用 `xcrun devicectl device process launch --device <id> <bundleID> -com.apple.CoreData.CloudKitDebug 1` 直接传参，被 `devicectl` 当成自身选项报错；
+  2. 即使加上 `--` 分隔符与 `--console`，iOS 18+ 下 CoreData CloudKit 调试输出默认走系统统一 `os_log`，控制台 stdout 往往空无一物，误以为同步没启动；
+  3. 用 `devicectl device copy from --domain-type appGroupDataContainer` 拉取 App Group 下 `Persistence/` 目录时报错 `com.apple.dt.remoteservices.error error 11007 (Access restricted)`，误以为 App Group Entitlements 失效。
+- **解法（无损 CLI 真机验真法）**：
+  1. **启动参数必须加 `--`**：`xcrun devicectl device process launch --device <UDID> <bundleID> -- -com.apple.CoreData.CloudKitDebug 1`；需保持真机 App 常驻供交互验收时，不要加 `--console`（退出 `--console` 会向进程发 `SIGTERM` 杀掉 App）。
+  2. **直接拉取主同步库查 CoreData 内建镜像表（比文本日志更权威）**：
+     ```bash
+     xcrun devicectl device copy from --device <UDID> \
+       --domain-type appDataContainer --domain-identifier <bundleID> \
+       --source "Library/Application Support/Persistence" --destination /tmp/inspect_dev
+     ```
+     拷贝成功后（含 `.store` 与 `.store-wal`），用 `sqlite3` 直接检查 5 张系统表即可 100% 确认真实同步状态：
+     - `ANSCKEVENT`：`ZCLOUDKITEVENTTYPE`（`0=setup, 1=import, 2=export`）、`ZSUCCEEDED`、`ZERRORCODE`、`ZERRORDOMAIN`；
+     - `ANSCKDATABASEMETADATA`：`ZHASSUBSCRIPTIONNUM = 1`（APNs 静默推送订阅就绪）与 `ZLASTFETCHDATE`；
+     - `ANSCKRECORDMETADATA`：`ZNEEDSUPLOAD = 0`、`ZNEEDSCLOUDDELETE = 0`，对比双机同一业务记录的 `ZCKRECORDNAME` 是否收敛一致；
+     - `ATRANSACTION` + `ATRANSACTIONSTRING`：核验 `NSCloudKitMirroringDelegate.import` 事务到达后，本机 `SyncRepairService` 是否立刻在下一条事务完成去重/压制；
+     - `Z_METADATA`：核对双机 `NSCloudKitMirroringDelegateCKIdentityRecordNameDefaultsKey` 是否为同一 iCloud 账号。
+  3. **识别 App Group 11007 限制**：`devicectl` 仅允许从 `appGroupDataContainer` 读取受限子路径，报 `Error 11007` 且错误路径已解析出 `/Containers/Shared/AppGroup/<UUID>/...` 反而说明容器已创建生效；验证区 2（`Local.store`）状态应通过 App 内诊断视图或单测完成。
 
 ---
 

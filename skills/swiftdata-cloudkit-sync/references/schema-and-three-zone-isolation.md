@@ -21,6 +21,7 @@
 - **绝不使用 `.automatic`**：`.automatic` 隐式依赖 `.entitlements` 中 `icloud-container-identifiers` 数组的第一个元素，后续一旦接入公共容器或调整顺序会导致线上用户数据静默指错容器。
 - 始终在单一常量枚举（如 `PersistenceIdentifiers`）中固化容器 ID，并在 `ModelConfiguration` 中显式写出 `.private("iCloud.com.example.app")`。
 - 从第一版起必须使用 `VersionedSchema`（`AppSchemaV1`、`AppLocalSchemaV1`）与 `SchemaMigrationPlan`。
+- **静态只读内置资产不进入区 1**：App Bundle 内的只读经典库/静态模板不应写入 `Synced.store`；仅在用户复制生成可编辑副本后才按用户实体入云，既省配额又根除多端首启种子冲突。
 
 ---
 
@@ -73,3 +74,7 @@
    - **正确做法**：在 Swift 代码中按筛选器的主轴（按事项 / 按人物 / 按日期范围）分流 `switch`，每个分支返回仅含 2–4 个纯合取（`&&`）条件的精简 `#Predicate`，并在无日期范围过滤时省略 `localDayKey >= Int.min && localDayKey < Int.max`，防止优化器误选日期索引而放弃高区分度外键索引。
 4. **定界符检索串加速小基数集合包含查询**：
    - 对参与人、标签等集合，镜像生成标准化串 `"|<uuid1>|<uuid2>|"`（`EntityTokenFormatter`），通过 `participantTokens.contains("|<uuid>|")` 在 SQLite 层预筛后再解码，避免全表 JSON 反序列化。
+5. **SQLite `CREATE INDEX` 合规单测须适配 `COLLATE BINARY ASC`**：
+   - SwiftData / CoreData 生成的实际 SQLite DDL 会在复合索引列名后附加排序规则，形如：
+     `CREATE INDEX ... ON ZGRAPHENTITY (ZDATAEPOCH COLLATE BINARY ASC, ZISDELETEDFLAG COLLATE BINARY ASC, ZGRAPHID COLLATE BINARY ASC)`
+   - 在 `sqlite_master` 单测中断言复合索引存在时，**不要硬编码匹配 `(ZDATAEPOCH, ZISDELETEDFLAG)`**（会因中间的 `COLLATE BINARY ASC` 误报失败），应匹配带 `COLLATE BINARY ASC` 的完整列序或先归一化空白与排序修饰符后再断言。

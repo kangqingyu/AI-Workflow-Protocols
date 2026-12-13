@@ -81,3 +81,18 @@ enum PersistentHistoryIncrementalScanner {
    ✅ 正确写法：`$0.isDeletedFlag == false`
       CoreData 翻译为 `t0.ZISDELETEDFLAG = 0`（精确等值匹配），完整解锁后续所有复合索引列与 ORDER BY！
  */
+
+// MARK: - 4. Swift 6+ 严格并发 actor 扫描与 SQLite DDL 单测提示
+
+/*
+ 1. Swift 6.4 严格并发（Region Isolation）：
+    在后台串行 `actor PersistenceEngine` 的同步修复方法中统计 `maxRemoteHLC` 或聚合状态时，
+    请优先使用显式 `for row in rows { ... }` 循环，避免在 `.forEach { ... }` 等嵌套闭包里
+    捕获并修改局部可变值（在 Swift 6 严格并发下会触发 region isolation 编译错误）。
+
+ 2. SQLite `sqlite_master` 索引合规单测：
+    SwiftData / CoreData 生成的实际 DDL 会在复合索引列名后插入 `COLLATE BINARY ASC`，例如：
+      ON ZGRAPHENTITY (ZDATAEPOCH COLLATE BINARY ASC, ZISDELETEDFLAG COLLATE BINARY ASC, ZGRAPHID COLLATE BINARY ASC)
+    单测断言时切勿直接 `contains("(ZDATAEPOCH, ZISDELETEDFLAG)")`，应匹配包含 `COLLATE BINARY ASC`
+    的列序或先归一化修饰符后再做断言。
+ */

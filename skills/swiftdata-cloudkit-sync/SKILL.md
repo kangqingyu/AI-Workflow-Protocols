@@ -67,3 +67,8 @@ description: iOS 18+ / Swift 6 基于 SwiftData + CloudKit 私有库的工业级
 3. **阶段 3（CP3 仓库、增量修复、跨库协调与压测）**：
    - 实现全套领域 Repository、Mapper、`SessionUndoState`、跨双库三步协调提交（含 Step 1/2/3 故障注入测试）与 `SyncRepairService`（含磁盘 `DefaultHistoryToken` 增量水位单测）；
    - 灌入万级代表性数据集在磁盘 SQLite 与 iOS Simulator 实测核心查询 `p95 < 100 ms` 且后台非主线程执行。
+
+### 存量 App 改造补充守则
+- **静态内置资产不入同步库**：App 内置只读内容（如预置书库、内置示例模板）保持只读本地加载，仅在用户新建或“复制编辑”后才写入主同步库 `Synced.store`，避免多端首启反复上传重复副本并浪费 CloudKit 配额。
+- **既有本地文件幂等一次性迁移**：从旧手工 `CKDatabase` / JSON 文件切换时，在 `PersistenceEngine` 首次冷启动执行一次按稳定业务键去重的幂等迁入并持久化迁移完成标记，同时保留原导入导出格式作为离线灾备通道。
+- **设置/主题桥接防乒乓回环**：若将既有 `@Observable` 主题或设置单例接入跨双库 2PC，必须配置 `isApplyingSyncedSnapshot` 重入锁与值语义 `Equatable` 差值短路，防止远端刷新再次触发写盘死循环（详见 `references/sync-repair-and-cross-store-2pc.md`）。

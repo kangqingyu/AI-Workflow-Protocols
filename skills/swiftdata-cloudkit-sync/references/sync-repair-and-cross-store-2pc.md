@@ -53,6 +53,7 @@ CloudKit 大批量同步时不保证“父表 `Activity` 先于子表 `Record` �
 - 解析子行 `HLC(rawValue: row.revisionHLC)?.nodeID`：
   - 若 `nodeID != localNodeID`（确系远端同步行），且所引用的父实体当前不在存活表、也**不在 `DeletionLedgerEntity`** 中 → 判定为**远端分批导入未就绪子行**，在本次派生快照中暂缓暴露并打 `Log.sync.debug` 标记，待下一批父实体到达后自动显现；
   - 若 `nodeID == localNodeID`（本机写入的非法悬空引用）或父实体确已删除 → 原样交给引擎按契约报错，绝不掩盖本地逻辑 Bug。
+- **图谱/网状多级依赖扩展（如 `Graph → Node → Edge`）**：对同时引用多个前置实体的边表（如 `Edge` 依赖 `graphID`、`sourceNodeID`、`targetNodeID`），快照组装层除检查父图谱外，还须同步校验两端节点均已到达存活表且未进入 `DeletionLedgerEntity`；若仅为远端分批乱序导致节点尚未落地，暂缓暴露该边待下一批次到齐自动显现，彻底杜绝半截连线或渲染异常。
 
 ---
 
@@ -80,3 +81,10 @@ Step 3 [Local.store]  将 delta 兑现进 LocalSettingsEntity 并删除 PendingC
 2. `Step 2` 抛 `unavailable` → 自动清理挂起表，`Synced` 与 `Local` 完全保持更新前原值；
 3. `Step 3` 抛 `storageFull` → `pendingCount == 1`，但读取接口经投影已立即返回完整新值（零半截状态）；
 4. 清除故障并模拟冷启动重建栈 → 启动/首读自愈逻辑自动把挂起意图刷入 `LocalSettingsEntity`，`pendingCount` 归零。
+
+### `@Observable` 外观/设置桥接防“乒乓同步风暴”守卫
+
+将既有由 `@Observable` 单例驱动的外观/主题/偏好设置接入双库 2PC 时，若未做回环隔离，极易形成跨机死循环：`远端 CloudKit 导入 → 应用到 UI 单例 → 触发 setter 回调 → 再次发起 2PC 写入并推进 HLC → 触发新一轮上传`。桥接层必须同时具备两道护栏：
+
+1. **重入锁（`isApplyingSyncedSnapshot`）**：将 `Synced.store` + `Local.store` 融合快照回填至 `@Observable` 单例期间置位守卫，期间所有本地变更回调一律忽略；
+2. **值语义差值短路（`Equatable`）**：仅当新快照与 `lastAppliedSnapshot` 存在真实字段差异时才进入 2PC 提交，避免冷启水合或无实质变更的 UI 刷新制造空 HLC 写入与无意义 CloudKit 上传。
