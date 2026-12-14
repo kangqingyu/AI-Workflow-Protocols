@@ -1,0 +1,79 @@
+{
+  "appName": "ReadingGraph",
+  "bundleId": "com.readbookgraph.kqy",
+  "workspace": "ReadingGraph/ReadingGraph.xcworkspace",
+  "scheme": "ReadingGraph",
+  "outputDir": "artifacts/appstore-screenshots",
+  "appStore": {
+    "appId": "",
+    "version": "1.0.2",
+    "platform": "IOS"
+  },
+  "defaultStyle": {
+    "backdrop": "midnight-aura",
+    "customBgHex": "",
+    "paddingRatio": 0.06,
+    "outputFormat": "png",
+    "jpegQuality": 95
+  },
+  "locales": {
+    "zh-Hans": {
+      "appleLanguages": "(zh-Hans)",
+      "appleLocale": "zh_Hans_CN",
+      "extraLaunchArgs": []
+    },
+    "en-US": {
+      "appleLanguages": "(en)",
+      "appleLocale": "en_US",
+      "extraLaunchArgs": []
+    }
+  },
+  "slots": {
+    "iphone-duo-outer": {
+      "enabled": true,
+      "simulator": "iPhone Duo",
+      "display": 1,
+      "deviceType": "IPHONE_DUO",
+      "frameDevice": "iphone-duo-outer",
+      "frameColor": "night-sky",
+      "targetSize": [1398, 2034],
+      "filenamePrefix": "01_outer"
+    },
+    "iphone-duo-inner": {
+      "enabled": true,
+      "simulator": "iPhone Duo",
+      "display": 3,
+      "deviceType": "IPHONE_DUO",
+      "frameDevice": "iphone-duo-inner",
+      "frameColor": "night-sky",
+      "targetSize": [2007, 2853],
+      "filenamePrefix": "02_inner"
+    },
+    "iphone-69": {
+      "enabled": true,
+      "simulator": "iPhone 18 Pro Max",
+      "display": null,
+      "deviceType": "IPHONE_69",
+      "frameDevice": "iphone-17-pro-max",
+      "frameColor": "deep-blue",
+      "targetSize": [1320, 2868],
+      "filenamePrefix": ""
+    },
+    "ipad-13": {
+      "enabled": true,
+      "simulator": "iPad Pro 13-inch (M5)",
+      "display": null,
+      "deviceType": "IPAD_PRO_3GEN_129",
+      "frameDevice": "ipad-pro-13",
+      "frameColor": "space-gray",
+      "targetSize": [2064, 2752],
+      "filenamePrefix": ""
+    }
+  },
+  "shots": [
+    { "id": "01_library", "note": "主界面 / 书库列表" },
+    { "id": "02_graph", "note": "核心关系图谱画布" },
+    { "id": "03_timeslice", "note": "时间切片或筛选面板" },
+    { "id": "04_settings", "note": "主题与多语言设置" }
+  ]
+}
